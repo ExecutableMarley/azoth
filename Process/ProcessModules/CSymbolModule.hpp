@@ -12,6 +12,7 @@
 
 #include <vector>
 #include <string>
+#include <span>
 
 namespace Azoth
 {
@@ -216,6 +217,24 @@ public:
         size_t idx = std::distance(_processImageCache.begin(), it);
         return ModuleEntryHandle(idx, it->image.baseAddress);
     }
+
+    ModuleEntryHandle getModuleHandleByIndex(size_t index)
+    {
+        if (index >= _processImageCache.size())
+            return ModuleEntryHandle();
+
+        return ModuleEntryHandle(index, _processImageCache[index].image.baseAddress);
+    }
+
+    // The returned view remains valid until the module cache is refreshed.
+    std::span<const ImageSymbol> getSymbols(const ModuleEntryHandle& handle)
+    {
+        ModuleSymbolEntry* entry = getModuleFromHandle(handle);
+        if (!entry || !ensureSymbolsParsed(*entry))
+            return {};
+
+        return std::span<const ImageSymbol>(entry->symbols);
+    }
     
 private:
 
@@ -293,6 +312,21 @@ private:
         return &(*it);
     }
 
+    bool ensureSymbolsParsed(ModuleSymbolEntry& entry)
+    {
+        if (entry.isParsed)
+            return true;
+
+        if (!_platformLink->getSymbols(entry.image, entry.symbols))
+            return false;
+
+        std::sort(entry.symbols.begin(), entry.symbols.end(), [](const ImageSymbol& a, const ImageSymbol& b) {
+            return a.address < b.address;
+        });
+        entry.isParsed = true;
+        return true;
+    }
+
 public:
 
     // Symbol lookup
@@ -312,22 +346,7 @@ public:
         if (!entry)
             return false;
 
-        if (entry->isParsed)
-        {
-            return entry->getSymbolByAddress(runtimeAddress, exactMatch, outSymbol);
-        }
-        else
-        {
-            //Parse module
-            _platformLink->getSymbols(entry->image, entry->symbols);
-            entry->isParsed = true;
-
-            std::sort(entry->symbols.begin(), entry->symbols.end(), [](const ImageSymbol& a, const ImageSymbol& b) {
-                return a.address < b.address;
-            });
-
-            return entry->getSymbolByAddress(runtimeAddress, exactMatch, outSymbol);
-        }
+        return ensureSymbolsParsed(*entry) && entry->getSymbolByAddress(runtimeAddress, exactMatch, outSymbol);
     }
 
     bool findSymbolByName(const ModuleEntryHandle& handle, const std::string_view moduleName, ImageSymbol& outSymbol)
@@ -336,22 +355,7 @@ public:
         if (!entry)
             return false;
 
-        if (entry->isParsed)
-        {
-            return entry->getSymbolByName(moduleName, outSymbol);
-        }
-        else
-        {
-            //Parse module
-            _platformLink->getSymbols(entry->image, entry->symbols);
-            entry->isParsed = true;
-
-            std::sort(entry->symbols.begin(), entry->symbols.end(), [](const ImageSymbol& a, const ImageSymbol& b) {
-                return a.address < b.address;
-            });
-
-            return entry->getSymbolByName(moduleName, outSymbol);
-        }
+        return ensureSymbolsParsed(*entry) && entry->getSymbolByName(moduleName, outSymbol);
     }
 
     bool findSymbolByName(const std::string_view moduleName, const std::string_view symbolName, ImageSymbol& outSymbol)
