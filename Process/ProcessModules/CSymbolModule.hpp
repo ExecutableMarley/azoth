@@ -138,56 +138,11 @@ public:
         return _processImageCache.size();
     }
 
-    // Module Lookup
-
-    bool getModule(size_t index, ProcessImage& outImage)
-    {
-        if (index < _processImageCache.size())
-        {
-            outImage = _processImageCache[index].image;
-            return true;
-        }
-        return false;
-    }
-
-    bool findModuleByAddress(Address runtimeAddress, ProcessImage& outImage)
-    {
-        //Binary search for the module containing runtimeAddress
-        auto it = std::upper_bound(_processImageCache.begin(), _processImageCache.end(), runtimeAddress, [](const Address& addr, const ModuleSymbolEntry& entry) {
-            return addr < entry.image.baseAddress;
-        });
-
-        if (it == _processImageCache.begin())
-            return false;
-
-        --it; // Step back to the module that is <= runtimeAddress
-
-        if (runtimeAddress >= it->image.baseAddress && runtimeAddress < it->image.baseAddress + it->image.size)
-        {
-            outImage = it->image;
-            return true;
-        }
-
-        return false;
-    }
-
-    bool findModuleByName(const std::string_view moduleName, ProcessImage& outImage)
-    {
-        auto it = std::find_if(_processImageCache.begin(), _processImageCache.end(), [&moduleName](const ModuleSymbolEntry& mod) {
-            return mod.image.name == moduleName;
-        });
-
-        if (it == _processImageCache.end()) return false;
-
-        outImage = it->image;
-        return true;
-    }
-
-    // Handles
+    // Module Handle Lookup
 
     // Return a lightweight handle for the module that would contain runtimeAddress.
     // The handle can be passed between interfaces to avoid repeating the binary search.
-    ModuleEntryHandle getModuleHandle(Address runtimeAddress)
+    ModuleEntryHandle getModHandleByAddr(Address runtimeAddress)
     {
         auto it = std::upper_bound(_processImageCache.begin(), _processImageCache.end(), runtimeAddress, [](const Address& addr, const ModuleSymbolEntry& entry) {
             return addr < entry.image.baseAddress;
@@ -206,7 +161,7 @@ public:
         return ModuleEntryHandle();
     }
 
-    ModuleEntryHandle getModuleHandle(const std::string_view moduleName)
+    ModuleEntryHandle getModHandleByName(const std::string_view moduleName)
     {
         auto it = std::find_if(_processImageCache.begin(), _processImageCache.end(), [&moduleName](const ModuleSymbolEntry& mod) {
             return mod.image.name == moduleName;
@@ -218,7 +173,7 @@ public:
         return ModuleEntryHandle(idx, it->image.baseAddress);
     }
 
-    ModuleEntryHandle getModuleHandleByIndex(size_t index)
+    ModuleEntryHandle getModHandleByIndex(size_t index)
     {
         if (index >= _processImageCache.size())
             return ModuleEntryHandle();
@@ -229,11 +184,23 @@ public:
     // The returned view remains valid until the module cache is refreshed.
     std::span<const ImageSymbol> getSymbols(const ModuleEntryHandle& handle)
     {
-        ModuleSymbolEntry* entry = getModuleFromHandle(handle);
-        if (!entry || !ensureSymbolsParsed(*entry))
+        ModuleSymbolEntry* entry = _getEntryFromHandle(handle);
+        if (!entry || !_ensureSymbolsParsed(*entry))
             return {};
 
         return std::span<const ImageSymbol>(entry->symbols);
+    }
+
+    //
+
+    bool getModuleByHandle(const ModuleEntryHandle& handle, ProcessImage& outImage)
+    {
+        ModuleSymbolEntry* entry = _getEntryFromHandle(handle);
+        if (!entry)
+            return false;
+
+        outImage = entry->image;
+        return true;
     }
     
 private:
@@ -295,7 +262,7 @@ private:
     };
 
     // Validate a handle and return a pointer to the cached ModuleSymbolEntry, or nullptr if invalid.
-    ModuleSymbolEntry* getModuleFromHandle(const ModuleEntryHandle& handle)
+    ModuleSymbolEntry* _getEntryFromHandle(const ModuleEntryHandle& handle)
     {
         if (!handle.valid())
             return nullptr;
@@ -312,7 +279,7 @@ private:
         return &(*it);
     }
 
-    bool ensureSymbolsParsed(ModuleSymbolEntry& entry)
+    bool _ensureSymbolsParsed(ModuleSymbolEntry& entry)
     {
         if (entry.isParsed)
             return true;
@@ -327,13 +294,46 @@ private:
         return true;
     }
 
+    bool _findModuleByAddress(Address runtimeAddress, ProcessImage& outImage)
+    {
+        //Binary search for the module containing runtimeAddress
+        auto it = std::upper_bound(_processImageCache.begin(), _processImageCache.end(), runtimeAddress, [](const Address& addr, const ModuleSymbolEntry& entry) {
+            return addr < entry.image.baseAddress;
+        });
+
+        if (it == _processImageCache.begin())
+            return false;
+
+        --it; // Step back to the module that is <= runtimeAddress
+
+        if (runtimeAddress >= it->image.baseAddress && runtimeAddress < it->image.baseAddress + it->image.size)
+        {
+            outImage = it->image;
+            return true;
+        }
+
+        return false;
+    }
+
+    bool _findModuleByName(const std::string_view moduleName, ProcessImage& outImage)
+    {
+        auto it = std::find_if(_processImageCache.begin(), _processImageCache.end(), [&moduleName](const ModuleSymbolEntry& mod) {
+            return mod.image.name == moduleName;
+        });
+
+        if (it == _processImageCache.end()) return false;
+
+        outImage = it->image;
+        return true;
+    }
+
 public:
 
-    // Symbol lookup
+    // Symbol lookup - Address
 
     bool findSymbolByAddress(Address runtimeAddress, bool exactMatch, ImageSymbol& outSymbol)
     {
-        ModuleEntryHandle handle = getModuleHandle(runtimeAddress);
+        ModuleEntryHandle handle = getModHandleByAddr(runtimeAddress);
         if (!handle.valid())
             return false;
 
@@ -342,30 +342,32 @@ public:
 
     bool findSymbolByAddress(const ModuleEntryHandle& handle, Address runtimeAddress, bool exactMatch, ImageSymbol& outSymbol)
     {
-        ModuleSymbolEntry* entry = getModuleFromHandle(handle);
+        ModuleSymbolEntry* entry = _getEntryFromHandle(handle);
         if (!entry)
             return false;
 
-        return ensureSymbolsParsed(*entry) && entry->getSymbolByAddress(runtimeAddress, exactMatch, outSymbol);
+        return _ensureSymbolsParsed(*entry) && entry->getSymbolByAddress(runtimeAddress, exactMatch, outSymbol);
     }
 
-    bool findSymbolByName(const ModuleEntryHandle& handle, const std::string_view moduleName, ImageSymbol& outSymbol)
+    // Symbol lookup - Name
+
+    bool findSymbolByName(const ModuleEntryHandle& handle, const std::string_view symbolName, ImageSymbol& outSymbol)
     {
-        ModuleSymbolEntry* entry = getModuleFromHandle(handle);
+        ModuleSymbolEntry* entry = _getEntryFromHandle(handle);
         if (!entry)
             return false;
 
-        return ensureSymbolsParsed(*entry) && entry->getSymbolByName(moduleName, outSymbol);
+        return _ensureSymbolsParsed(*entry) && entry->getSymbolByName(symbolName, outSymbol);
     }
 
     bool findSymbolByName(const std::string_view moduleName, const std::string_view symbolName, ImageSymbol& outSymbol)
     {
-        ModuleEntryHandle handle = getModuleHandle(moduleName);
+        ModuleEntryHandle handle = getModHandleByName(moduleName);
 
         return findSymbolByName(handle, symbolName, outSymbol);
     }
 
-    bool findSymbol(const std::string_view combinedName, ImageSymbol& outSymbol)
+    bool findSymbolByCombinedName(const std::string_view combinedName, ImageSymbol& outSymbol)
     {
         size_t pos = combinedName.find('!');
 
@@ -380,12 +382,12 @@ public:
     bool resolveSymbol(Address address, bool exactMatch, ImageSymbol &outSymbol, uint64_t &outOffset) override
     {
         // Todo: Allow non exact offset matches
-        return findSymbolByAddress(address, true, outSymbol);
+        return findSymbolByAddress(address, exactMatch, outSymbol);
     }
 
     bool resolveModule(Address address, ProcessImage &outImage, uint64_t &outOffset) override
     {
-        if (findModuleByAddress(address, outImage))
+        if (_findModuleByAddress(address, outImage))
         {
             outOffset = address - outImage.baseAddress;
             return true;
