@@ -142,7 +142,7 @@ public:
 
     // Return a lightweight handle for the module that would contain runtimeAddress.
     // The handle can be passed between interfaces to avoid repeating the binary search.
-    ModuleEntryHandle getModHandleByAddr(Address runtimeAddress)
+    ModuleEntryHandle getModuleHandleByAddr(Address runtimeAddress)
     {
         auto it = std::upper_bound(_processImageCache.begin(), _processImageCache.end(), runtimeAddress, [](const Address& addr, const ModuleSymbolEntry& entry) {
             return addr < entry.image.baseAddress;
@@ -161,7 +161,7 @@ public:
         return ModuleEntryHandle();
     }
 
-    ModuleEntryHandle getModHandleByName(const std::string_view moduleName)
+    ModuleEntryHandle getModuleHandleByName(const std::string_view moduleName)
     {
         auto it = std::find_if(_processImageCache.begin(), _processImageCache.end(), [&moduleName](const ModuleSymbolEntry& mod) {
             return mod.image.name == moduleName;
@@ -173,7 +173,7 @@ public:
         return ModuleEntryHandle(idx, it->image.baseAddress);
     }
 
-    ModuleEntryHandle getModHandleByIndex(size_t index)
+    ModuleEntryHandle getModuleHandleByIndex(size_t index)
     {
         if (index >= _processImageCache.size())
             return ModuleEntryHandle();
@@ -333,7 +333,7 @@ public:
 
     bool findSymbolByAddress(Address runtimeAddress, bool exactMatch, ImageSymbol& outSymbol)
     {
-        ModuleEntryHandle handle = getModHandleByAddr(runtimeAddress);
+        ModuleEntryHandle handle = getModuleHandleByAddr(runtimeAddress);
         if (!handle.valid())
             return false;
 
@@ -362,7 +362,7 @@ public:
 
     bool findSymbolByName(const std::string_view moduleName, const std::string_view symbolName, ImageSymbol& outSymbol)
     {
-        ModuleEntryHandle handle = getModHandleByName(moduleName);
+        ModuleEntryHandle handle = getModuleHandleByName(moduleName);
 
         return findSymbolByName(handle, symbolName, outSymbol);
     }
@@ -382,6 +382,7 @@ public:
     bool resolveSymbol(Address address, bool exactMatch, ImageSymbol &outSymbol, uint64_t &outOffset) override
     {
         // Todo: Allow non exact offset matches
+        outOffset = 0;
         return findSymbolByAddress(address, exactMatch, outSymbol);
     }
 
