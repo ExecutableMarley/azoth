@@ -13,8 +13,11 @@ target_link_libraries(memory2 PRIVATE Process)
 add_executable(scanner example_scanner.cpp)
 target_link_libraries(scanner PRIVATE Process)
 
+add_executable(symbols example_symbols.cpp)
+target_link_libraries(symbols PRIVATE Process)
+
 # IDE folder for (VS / VSCode CMake Tools)
 set_target_properties(
-    basic custom_layer memory1 memory2 scanner
+    basic custom_layer memory1 memory2 scanner symbols
     PROPERTIES FOLDER "examples"
 )

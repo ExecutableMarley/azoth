@@ -873,9 +873,9 @@ PlatformErrorState retrieveSymbols(const ProcessImage& procImage, std::vector<Im
 		if (!ownedModule.get())
 			return { EPlatformError::InternalError, GetLastError() };
 		
-		auto err = retrieveExportSymbols(procImage, hmod, symbols);
-		if (err.platformError != EPlatformError::Success) return err;
-		return retrieveImportSymbols(procImage, hmod, symbols);
+		auto err = retrieveExportSymbols(procImage, ownedModule.get(), symbols);
+        if (err.platformError != EPlatformError::Success) return err;
+        return retrieveImportSymbols(procImage, ownedModule.get(), symbols);
 	}
 }
 
